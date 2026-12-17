@@ -1051,7 +1051,6 @@ static void draw_mod_tab(GuiState& state) {
     // Presets change only the reaction timing; the filters below stay independent, so picking
     // "Blatant" does not quietly enable jumps in water or with a game menu open.
     jump_preset_grid(j, panel_inner());
-    jump_reset_row(j);
     // A movement filter is an alternative, not a layer: "forward" already implies moving,
     // so ticking one clears the other instead of leaving a redundant pair checked.
     if (row_check("Only while moving (WASD)", &j.moving_only) && j.moving_only)
@@ -1065,6 +1064,7 @@ static void draw_mod_tab(GuiState& state) {
     // The tuning numbers are the only part that belongs behind Advanced; the filters above
     // stay visible because they change what the module does, not just how it feels.
     if (oxygen_disclosure("Advanced##jump_reset")) {
+        jump_reset_row(j);
         row_slider("Chance", &j.chance, 0.0, 1.0, "%.2f");
         row_slider("Delay Mean (ms)", &j.delay_ms_mean, 0.0, 300.0, "%.0f");
         row_slider("Delay StdDev (ms)", &j.delay_ms_stddev, 0.0, 80.0, "%.0f");
@@ -1135,12 +1135,12 @@ static void draw_mod_tab(GuiState& state) {
     // Tap presets change only the timing values; the mode and filters below keep their own
     // settings, just like the jump reset presets.
     sprint_preset_grid(s, panel_inner());
-    sprint_reset_row(s);
     row_check("Only while moving forward (W)", &s.forward_only);
     row_check("Respect the slot filter", &s.use_slot_filter);
     // Only the tap tuning is advanced; the filters above stay visible because they change
     // whether the reset applies at all.
     if (oxygen_disclosure("Advanced##sprint_reset")) {
+        sprint_reset_row(s);
         row_slider("Chance", &s.chance, 0.0, 1.0, "%.2f");
         row_slider("Delay Min (ms)", &s.delay_ms_min, 0.0, 100.0, "%.0f");
         row_slider("Delay Max (ms)", &s.delay_ms_max, 0.0, 200.0, "%.0f");

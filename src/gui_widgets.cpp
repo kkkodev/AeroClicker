@@ -745,7 +745,7 @@ void oxygen_scrollbar(float track_top) {
 // ---------- buttons ----------
 
 bool oxygen_button(const char* label, ImVec2 size_arg, ImU32 c1_override, ImU32 c2_override,
-                   bool force_colored, OxIcon icon) {
+                   bool force_colored, OxIcon icon, ImU32 rest_rim) {
     const float R = OXY_R;
     ImVec2 ls = ImGui::CalcTextSize(label, nullptr, true);
     const bool has_icon = icon != OxIcon::None;
@@ -778,7 +778,7 @@ bool oxygen_button(const char* label, ImVec2 size_arg, ImU32 c1_override, ImU32 
         const ImVec4 face = ox_is_light() ? mulc(g_accent_color, 0.80f) : g_accent_color;
         c1 = lerp_u32(ox_fill_top(), OxCol(face), t_a);
         c2 = lerp_u32(ox_fill_bot(), OxCol(OxDark(face)), t_a);
-        bc = lerp_u32(ox_rim_neutral(180), ox_accent_rim(), t_h > t_a ? t_h : t_a);
+        bc = lerp_u32(rest_rim ? rest_rim : ox_rim_neutral(180), ox_accent_rim(), t_h > t_a ? t_h : t_a);
         gloss = ox_is_light() ? 20 : (60 + (int)(60 * t_a));
     }
     int shadow = ox_is_light() ? 26 : 60;
@@ -1238,23 +1238,24 @@ bool row_combo(const char* label, int* idx, const char* items) {
 
 bool row_combo_button(const char* label, int* idx, const char* items,
                       const char* button_label, OxIcon icon) {
-    ImGui::AlignTextToFramePadding();
     const ImGuiStyle& st = ImGui::GetStyle();
+    // Caption above the controls, matching stacked_combo() and leaving the dropdown the full
+    // card width instead of squeezing it beside the label.
+    ImGui::TextDisabled("%s", label);
     ImVec2 start = ImGui::GetCursorScreenPos();
-    ImGui::TextUnformatted(label);
-    const float cx = ctrl_x_for(label, start.x);
     const bool has_icon = icon != OxIcon::None;
     const ImVec2 ls = ImGui::CalcTextSize(button_label, nullptr, true);
     float bw = ls.x + (has_icon ? 16.0f + 6.0f : 0.0f) + st.FramePadding.x * 2.0f;
     if (bw < 84.0f) bw = 84.0f;
-    float cw = ctrl_right() - cx - bw - st.ItemSpacing.x;
+    float cw = ctrl_right() - start.x - bw - st.ItemSpacing.x;
     if (cw < 60.0f) cw = 60.0f;
-    ImGui::SetCursorScreenPos(ImVec2(cx, start.y));
+    ImGui::SetCursorScreenPos(ImVec2(start.x, start.y));
     ImGui::SetNextItemWidth(cw);
     char id[96]; snprintf(id, sizeof(id), "##%s", label);
     combo_framed(id, idx, items);
     ImGui::SameLine(0.0f, st.ItemSpacing.x);
-    return oxygen_button(button_label, ImVec2(bw, 0.0f), 0, 0, false, icon);
+    // Match the dropdown's rim so the pair reads as one control family.
+    return oxygen_button(button_label, ImVec2(bw, 0.0f), 0, 0, false, icon, ox_rim_field(200));
 }
 
 bool row_check(const char* label, bool* v, bool disabled) {

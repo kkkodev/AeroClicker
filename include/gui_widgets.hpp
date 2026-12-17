@@ -21,7 +21,7 @@ void ox_plot_lines(const char* id, const float* values, int count, int offset,
 // track below a fixed header instead of at the window top.
 void oxygen_scrollbar(float track_top = -1.0f);
 bool oxygen_button(const char* label, ImVec2 size_arg = ImVec2(0, 0), ImU32 c1_override = 0, ImU32 c2_override = 0, bool force_colored = false,
-                   OxIcon icon = OxIcon::None);
+                   OxIcon icon = OxIcon::None, ImU32 rest_rim = 0);
 // Two-line choice tile (name over range) used for the preset grids: equal-width cells that
 // fill the row exactly, so a wrapped grid never looks ragged or off-centre.
 bool ox_preset_tile(const char* id, const char* title, const char* sub, ImVec2 size, bool selected);
