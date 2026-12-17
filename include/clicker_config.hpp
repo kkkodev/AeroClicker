@@ -111,6 +111,14 @@ inline const ClickerPreset LEFT_PRESETS[] = {
         0.02, 8.0, 20.0,
         1.2, 0.06, 0.0, 0.03, 20.0, 55.0, true, 30.0, 70.0, 0.25, 0.6, BTN_LEFT
     }},
+    {"Drag Click (25+ CPS)", {
+        28.0, 3.0, 22.0, 35.0, 1.5,
+        0.10, 3.0, 6.0,
+        0.03, 4.0, 7.0,
+        15.0, 3.0, 8.0, 30.0,
+        0.01, 5.0, 15.0,
+        1.2, 0.08, 0.0, 0.02, 20.0, 55.0, true, 30.0, 70.0, 0.25, 0.5, BTN_LEFT
+    }},
 };
 
 inline const ClickerPreset RIGHT_PRESETS[] = {
@@ -145,6 +153,14 @@ inline const ClickerPreset RIGHT_PRESETS[] = {
         26.0, 6.0, 12.0, 50.0,
         0.02, 8.0, 20.0,
         1.2, 0.06, 0.0, 0.03, 20.0, 55.0, true, 30.0, 70.0, 0.25, 0.6, BTN_RIGHT
+    }},
+    {"Drag Click (25+ CPS)", {
+        28.0, 3.0, 22.0, 35.0, 1.5,
+        0.10, 3.0, 6.0,
+        0.03, 4.0, 7.0,
+        15.0, 3.0, 8.0, 30.0,
+        0.01, 5.0, 15.0,
+        1.2, 0.08, 0.0, 0.02, 20.0, 55.0, true, 30.0, 70.0, 0.25, 0.5, BTN_RIGHT
     }},
 };
 
@@ -271,6 +287,32 @@ struct SprintResetProfile {
     bool forward_only = true;
     bool use_slot_filter = true;
 };
+
+// Like the jump reset presets, these only carry the tap timing and chance; the tap mode and
+// filters stay whatever the user set. Balanced equals the shipped defaults, so a fresh config
+// highlights it.
+struct SprintResetPreset {
+    const char* name;
+    const char* note;
+    double chance;
+    double delay_ms_min;
+    double delay_ms_max;
+    double duration_ticks_mean;
+    double duration_ticks_stddev;
+    double duration_ticks_min;
+    double duration_ticks_max;
+    double tap_jitter_ms;
+    double cooldown_ms;
+};
+
+inline const SprintResetPreset SPRINT_RESET_PRESETS[] = {
+    {"Legit", "18-80 ms", 0.85, 18.0, 80.0, 1.10, 0.25, 1.0, 2.0, 20.0, 280.0},
+    {"Balanced", "13-60 ms", 0.90, 13.0, 60.0, 1.15, 0.28, 1.0, 2.0, 15.0, 220.0},
+    {"Fast", "10-45 ms", 0.92, 10.0, 45.0, 1.15, 0.28, 1.0, 2.0, 12.0, 180.0},
+    {"Blatant", "7-30 ms", 0.95, 7.0, 30.0, 1.20, 0.30, 1.0, 2.0, 8.0, 140.0},
+};
+constexpr int SPRINT_RESET_PRESET_COUNT =
+    sizeof(SPRINT_RESET_PRESETS) / sizeof(SPRINT_RESET_PRESETS[0]);
 
 struct Config {
     ClickerProfile left;

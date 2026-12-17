@@ -54,15 +54,23 @@ static bool same_profile(const ClickerProfile& a, const ClickerProfile& b) {
            a.distribution == b.distribution;
 }
 
-// Presets are a fixed 2x2 grid of equal cells that fill the card's inner width. The old
-// implementation packed content-width buttons and wrapped them, which left the second row
-// ragged and the whole block looking off-centre.
+static bool clicker_matches_any(const ClickerPreset* presets, const ClickerProfile& p) {
+    for (int i = 0; i < PRESET_COUNT; i++)
+        if (same_profile(p, presets[i].profile)) return true;
+    return false;
+}
+
+// Presets are a fixed grid of equal cells that fill the card's inner width. Three columns fit
+// the six tiles (five presets plus Custom) on two rows at the default window size; a narrow
+// window drops back to two columns so the labels keep their room. The last cell is the
+// automatic Custom preset: editing any timing or humanization value makes it the selected tile.
 static void preset_grid(const ClickerPreset* presets, ClickerProfile& profile, float inner_w) {
     const ImGuiStyle& st = ImGui::GetStyle();
     const float sp = st.ItemSpacing.x;
     const float gap = st.ItemSpacing.y;
-    const int cols = 2;
-    const int rows = (PRESET_COUNT + cols - 1) / cols;
+    const int cols = inner_w >= 280.0f ? 3 : 2;
+    const int slots = PRESET_COUNT + 1;   // built-ins plus Custom
+    const int rows = (slots + cols - 1) / cols;
     const float tile_w = (inner_w - sp * (float)(cols - 1)) / (float)cols;
     // Two lines of text (name + range) inside a normal-height button.
     const float tile_h = ImGui::GetFrameHeight() + 16.0f;
@@ -70,6 +78,14 @@ static void preset_grid(const ClickerPreset* presets, ClickerProfile& profile, f
 
     ImGui::TextDisabled("Speed preset");
     const float grid_y = ImGui::GetCursorPosY();
+
+    static ClickerProfile s_custom[2];
+    static bool s_have_custom[2] = {false, false};
+    const int which = (presets == LEFT_PRESETS) ? 0 : 1;
+    if (!clicker_matches_any(presets, profile)) {
+        s_custom[which] = profile;
+        s_have_custom[which] = true;
+    }
 
     for (int i = 0; i < PRESET_COUNT; i++) {
         ImGui::SetCursorPos(ImVec2(x0 + (float)(i % cols) * (tile_w + sp),
@@ -97,11 +113,27 @@ static void preset_grid(const ClickerPreset* presets, ClickerProfile& profile, f
             profile.mouse_button = saved;
         }
     }
+
+    const bool custom_active = !clicker_matches_any(presets, profile);
+    if (custom_active) {
+        s_custom[which] = profile;
+        s_have_custom[which] = true;
+    }
+    ImGui::SetCursorPos(ImVec2(x0 + (float)(PRESET_COUNT % cols) * (tile_w + sp),
+                               grid_y + (float)(PRESET_COUNT / cols) * (tile_h + gap)));
+    char sub[32];
+    snprintf(sub, sizeof(sub), "%.1f CPS", profile.cps_mean);
+    if (ox_preset_tile("##preset_custom", "Custom", sub, ImVec2(tile_w, tile_h), custom_active)
+        && !custom_active && s_have_custom[which]) {
+        const int saved = profile.mouse_button;
+        profile = s_custom[which];
+        profile.mouse_button = saved;
+    }
     ImGui::SetCursorPos(ImVec2(x0, grid_y + (float)rows * tile_h + (float)(rows - 1) * gap));
 }
 
-// A jump reset preset is active when the timing values still equal it; editing any slider in
-// Advanced clears the highlight, exactly like an edited clicker preset.
+// A jump reset preset is active when the timing values still equal it; editing any timing
+// slider makes the automatic Custom tile active instead.
 static bool jump_matches_preset(const JumpResetProfile& p, const JumpResetPreset& q) {
     auto eq = [](double x, double y) { const double d = x - y; return d < 5e-4 && d > -5e-4; };
     return eq(p.chance, q.chance) && eq(p.delay_ms_mean, q.delay_ms_mean) &&
@@ -109,6 +141,12 @@ static bool jump_matches_preset(const JumpResetProfile& p, const JumpResetPreset
            eq(p.delay_ms_max, q.delay_ms_max) && eq(p.hold_ms_mean, q.hold_ms_mean) &&
            eq(p.hold_ms_stddev, q.hold_ms_stddev) && eq(p.hold_ms_min, q.hold_ms_min) &&
            eq(p.hold_ms_max, q.hold_ms_max) && eq(p.cooldown_ms, q.cooldown_ms);
+}
+
+static bool jump_matches_any(const JumpResetProfile& p) {
+    for (int i = 0; i < JUMP_RESET_PRESET_COUNT; i++)
+        if (jump_matches_preset(p, JUMP_RESET_PRESETS[i])) return true;
+    return false;
 }
 
 static void jump_apply_preset(JumpResetProfile& p, const JumpResetPreset& q) {
@@ -124,19 +162,39 @@ static void jump_apply_preset(JumpResetProfile& p, const JumpResetPreset& q) {
     p.cooldown_ms = q.cooldown_ms;
 }
 
+static void jump_copy_timing(JumpResetProfile& dst, const JumpResetProfile& src) {
+    dst.chance = src.chance;
+    dst.delay_ms_mean = src.delay_ms_mean;
+    dst.delay_ms_stddev = src.delay_ms_stddev;
+    dst.delay_ms_min = src.delay_ms_min;
+    dst.delay_ms_max = src.delay_ms_max;
+    dst.hold_ms_mean = src.hold_ms_mean;
+    dst.hold_ms_stddev = src.hold_ms_stddev;
+    dst.hold_ms_min = src.hold_ms_min;
+    dst.hold_ms_max = src.hold_ms_max;
+    dst.cooldown_ms = src.cooldown_ms;
+}
+
 // The presets run tame to blatant and all names are short, so one row reads as a scale from
-// left to right; unlike the clicker grid there is no second row to balance.
+// left to right; the Custom tile closes the row and lights up when values are edited.
 static void jump_preset_grid(JumpResetProfile& p, float inner_w) {
     const ImGuiStyle& st = ImGui::GetStyle();
     const float sp = st.ItemSpacing.x;
-    const int cols = JUMP_RESET_PRESET_COUNT;
+    const int cols = JUMP_RESET_PRESET_COUNT + 1;   // built-ins plus Custom
     const float tile_w = (inner_w - sp * (float)(cols - 1)) / (float)cols;
     const float tile_h = ImGui::GetFrameHeight() + 16.0f;
     const float x0 = ImGui::GetCursorPosX();
 
     ImGui::TextDisabled("Reaction preset");
     const float grid_y = ImGui::GetCursorPosY();
-    for (int i = 0; i < cols; i++) {
+
+    static JumpResetProfile s_custom;
+    static bool s_have_custom = false;
+    if (!jump_matches_any(p)) {
+        jump_copy_timing(s_custom, p);
+        s_have_custom = true;
+    }
+    for (int i = 0; i < JUMP_RESET_PRESET_COUNT; i++) {
         ImGui::SetCursorPos(ImVec2(x0 + (float)i * (tile_w + sp), grid_y));
         char id[32];
         snprintf(id, sizeof(id), "##jump_preset%d", i);
@@ -144,8 +202,109 @@ static void jump_preset_grid(JumpResetProfile& p, float inner_w) {
                            ImVec2(tile_w, tile_h), jump_matches_preset(p, JUMP_RESET_PRESETS[i])))
             jump_apply_preset(p, JUMP_RESET_PRESETS[i]);
     }
+    const bool custom_active = !jump_matches_any(p);
+    if (custom_active) {
+        jump_copy_timing(s_custom, p);
+        s_have_custom = true;
+    }
+    {
+        const int i = JUMP_RESET_PRESET_COUNT;
+        ImGui::SetCursorPos(ImVec2(x0 + (float)i * (tile_w + sp), grid_y));
+        char note[32];
+        snprintf(note, sizeof(note), "%.0f-%.0f ms", p.delay_ms_min, p.delay_ms_max);
+        if (ox_preset_tile("##jump_preset_custom", "Custom", note,
+                           ImVec2(tile_w, tile_h), custom_active)
+            && !custom_active && s_have_custom)
+            jump_copy_timing(p, s_custom);
+    }
     // The tiles are placed at a fixed position, so the next row would otherwise start right on
     // their bottom edge. Leave the same gap the "Reaction preset" label has above them.
+    ImGui::SetCursorPos(ImVec2(x0, grid_y + tile_h + st.ItemSpacing.y));
+}
+
+// Sprint reset presets mirror the jump reset ones: timing and chance only, with an automatic
+// Custom tile when any of those values is edited.
+static bool sprint_matches_preset(const SprintResetProfile& p, const SprintResetPreset& q) {
+    auto eq = [](double x, double y) { const double d = x - y; return d < 5e-4 && d > -5e-4; };
+    return eq(p.chance, q.chance) && eq(p.delay_ms_min, q.delay_ms_min) &&
+           eq(p.delay_ms_max, q.delay_ms_max) &&
+           eq(p.duration_ticks_mean, q.duration_ticks_mean) &&
+           eq(p.duration_ticks_stddev, q.duration_ticks_stddev) &&
+           eq(p.duration_ticks_min, q.duration_ticks_min) &&
+           eq(p.duration_ticks_max, q.duration_ticks_max) &&
+           eq(p.tap_jitter_ms, q.tap_jitter_ms) && eq(p.cooldown_ms, q.cooldown_ms);
+}
+
+static bool sprint_matches_any(const SprintResetProfile& p) {
+    for (int i = 0; i < SPRINT_RESET_PRESET_COUNT; i++)
+        if (sprint_matches_preset(p, SPRINT_RESET_PRESETS[i])) return true;
+    return false;
+}
+
+static void sprint_apply_preset(SprintResetProfile& p, const SprintResetPreset& q) {
+    p.chance = q.chance;
+    p.delay_ms_min = q.delay_ms_min;
+    p.delay_ms_max = q.delay_ms_max;
+    p.duration_ticks_mean = q.duration_ticks_mean;
+    p.duration_ticks_stddev = q.duration_ticks_stddev;
+    p.duration_ticks_min = q.duration_ticks_min;
+    p.duration_ticks_max = q.duration_ticks_max;
+    p.tap_jitter_ms = q.tap_jitter_ms;
+    p.cooldown_ms = q.cooldown_ms;
+}
+
+static void sprint_copy_timing(SprintResetProfile& dst, const SprintResetProfile& src) {
+    dst.chance = src.chance;
+    dst.delay_ms_min = src.delay_ms_min;
+    dst.delay_ms_max = src.delay_ms_max;
+    dst.duration_ticks_mean = src.duration_ticks_mean;
+    dst.duration_ticks_stddev = src.duration_ticks_stddev;
+    dst.duration_ticks_min = src.duration_ticks_min;
+    dst.duration_ticks_max = src.duration_ticks_max;
+    dst.tap_jitter_ms = src.tap_jitter_ms;
+    dst.cooldown_ms = src.cooldown_ms;
+}
+
+static void sprint_preset_grid(SprintResetProfile& p, float inner_w) {
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float sp = st.ItemSpacing.x;
+    const int cols = SPRINT_RESET_PRESET_COUNT + 1;   // built-ins plus Custom
+    const float tile_w = (inner_w - sp * (float)(cols - 1)) / (float)cols;
+    const float tile_h = ImGui::GetFrameHeight() + 16.0f;
+    const float x0 = ImGui::GetCursorPosX();
+
+    ImGui::TextDisabled("Tap preset");
+    const float grid_y = ImGui::GetCursorPosY();
+
+    static SprintResetProfile s_custom;
+    static bool s_have_custom = false;
+    if (!sprint_matches_any(p)) {
+        sprint_copy_timing(s_custom, p);
+        s_have_custom = true;
+    }
+    for (int i = 0; i < SPRINT_RESET_PRESET_COUNT; i++) {
+        ImGui::SetCursorPos(ImVec2(x0 + (float)i * (tile_w + sp), grid_y));
+        char id[32];
+        snprintf(id, sizeof(id), "##sprint_preset%d", i);
+        if (ox_preset_tile(id, SPRINT_RESET_PRESETS[i].name, SPRINT_RESET_PRESETS[i].note,
+                           ImVec2(tile_w, tile_h), sprint_matches_preset(p, SPRINT_RESET_PRESETS[i])))
+            sprint_apply_preset(p, SPRINT_RESET_PRESETS[i]);
+    }
+    const bool custom_active = !sprint_matches_any(p);
+    if (custom_active) {
+        sprint_copy_timing(s_custom, p);
+        s_have_custom = true;
+    }
+    {
+        const int i = SPRINT_RESET_PRESET_COUNT;
+        ImGui::SetCursorPos(ImVec2(x0 + (float)i * (tile_w + sp), grid_y));
+        char note[32];
+        snprintf(note, sizeof(note), "%.0f-%.0f ms", p.delay_ms_min, p.delay_ms_max);
+        if (ox_preset_tile("##sprint_preset_custom", "Custom", note,
+                           ImVec2(tile_w, tile_h), custom_active)
+            && !custom_active && s_have_custom)
+            sprint_copy_timing(p, s_custom);
+    }
     ImGui::SetCursorPos(ImVec2(x0, grid_y + tile_h + st.ItemSpacing.y));
 }
 
@@ -862,6 +1021,9 @@ static void draw_mod_tab(GuiState& state) {
     }
     if (state.combat && s.mode == SprintResetMode::W_TAP)
         ImGui::TextDisabled("Hits made in mid-air are skipped");
+    // Tap presets change only the timing values; the mode and filters below keep their own
+    // settings, just like the jump reset presets.
+    sprint_preset_grid(s, panel_inner());
     row_check("Only while moving forward (W)", &s.forward_only);
     row_check("Respect the slot filter", &s.use_slot_filter);
     // Only the tap tuning is advanced; the filters above stay visible because they change

@@ -41,7 +41,8 @@ See [Credits](#credits).
 - **Two independent clickers** — separate left/right speed, humanization, activation mode and keybind
 - **Humanization** — Gaussian or uniform timing, spikes, stutters, heavy holds, grip drift, rhythm
   variation and fatigue breaks
-- **Presets** — Normal, Jitter (the default), Fast (14-20 CPS) and Butterfly
+- **Presets** — Normal, Jitter (the default), Fast (14-20 CPS), Butterfly and Drag Click
+  (25+ CPS); editing any timing or humanization value selects the automatic Custom preset
 - **Double-clicks** — optional and randomized; they add a click inside the current beat instead of
   lowering the average rate
 
@@ -72,8 +73,10 @@ See [Credits](#credits).
 
 The Jitter preset is tuned to look human without giving up rate: rare double-clicks, short and
 infrequent fatigue breaks, and hold times that drift slowly around their mean like a real hand.
-**Normal**, **Fast** and **Butterfly** stay close to that character while changing the speed.
-Every value is editable in the **Advanced** tab.
+**Normal**, **Fast**, **Butterfly** and **Drag Click** stay close to that character while
+changing the speed. Every value is editable in the **Advanced** tab; changing any of them
+switches the card to its **Custom** tile automatically, and clicking a named preset re-applies
+that preset's timings.
 
 ---
 
@@ -217,12 +220,14 @@ state, AeroClicker treats it as closed after a few seconds.
 - **Menu pause, focus check and both gates** — these read the game state instead of guessing keys.
 - **Jump reset** — presses Space after an entity hurts you. Fall, fire, lava and other
   environmental damage, backstabs, water and mid-air hits are skipped. The **Reaction preset**
-  tiles set the feel in one click: **Legit**, **Balanced** (the default), **Fast** and **Blatant**.
-  Presets only change the reaction timing; the movement and water/ground filters keep their own
-  settings.
+  tiles set the feel in one click: **Legit**, **Balanced** (the default), **Fast** and
+  **Blatant**, plus an automatic **Custom** tile whenever a timing value is edited. Presets only
+  change the reaction timing; the movement and water/ground filters keep their own settings.
 - **Sprint reset** — taps **W**, **S** or **Shift** after your hit on a mob or player so the next
-  hit deals full sprint knockback. W-Tap needs a moment with no keys held before it can take the
-  keyboard over; the panel says so. W-Tap skips hits made in mid-air.
+  hit deals full sprint knockback. **Tap preset** tiles choose **Legit**, **Balanced** (the
+  default), **Fast** or **Blatant** timing, with the same automatic **Custom** tile when a timing
+  value is edited. W-Tap needs a moment with no keys held before it can take the keyboard over;
+  the panel says so. W-Tap skips hits made in mid-air.
 
 The left gate's **Click when** choices are **Always**, **Holding a sword**, **Target in crosshair**
 (the default) and **Sword + target**. Armor stands are ignored, so holograms and chest timers do
