@@ -1236,6 +1236,27 @@ bool row_combo(const char* label, int* idx, const char* items) {
     return combo_framed(id, idx, items);
 }
 
+bool row_combo_button(const char* label, int* idx, const char* items,
+                      const char* button_label, OxIcon icon) {
+    ImGui::AlignTextToFramePadding();
+    const ImGuiStyle& st = ImGui::GetStyle();
+    ImVec2 start = ImGui::GetCursorScreenPos();
+    ImGui::TextUnformatted(label);
+    const float cx = ctrl_x_for(label, start.x);
+    const bool has_icon = icon != OxIcon::None;
+    const ImVec2 ls = ImGui::CalcTextSize(button_label, nullptr, true);
+    float bw = ls.x + (has_icon ? 16.0f + 6.0f : 0.0f) + st.FramePadding.x * 2.0f;
+    if (bw < 84.0f) bw = 84.0f;
+    float cw = ctrl_right() - cx - bw - st.ItemSpacing.x;
+    if (cw < 60.0f) cw = 60.0f;
+    ImGui::SetCursorScreenPos(ImVec2(cx, start.y));
+    ImGui::SetNextItemWidth(cw);
+    char id[96]; snprintf(id, sizeof(id), "##%s", label);
+    combo_framed(id, idx, items);
+    ImGui::SameLine(0.0f, st.ItemSpacing.x);
+    return oxygen_button(button_label, ImVec2(bw, 0.0f), 0, 0, false, icon);
+}
+
 bool row_check(const char* label, bool* v, bool disabled) {
     // A description line above the row only paints ~15 px of ink inside its 18 px row (its
     // descenders even hang 1 px past the row bottom), so with equal ItemSpacing the checkmark

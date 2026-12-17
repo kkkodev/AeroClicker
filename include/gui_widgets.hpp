@@ -42,6 +42,9 @@ ImVec2 click_indicator_size(const char* label);
 // table-style rows (label left, control right) — for wide panels
 bool row_slider(const char* label, double* v, double lo, double hi, const char* fmt);
 bool row_combo(const char* label, int* idx, const char* items);
+// Combo row with a button sharing the control column; returns true when the button is clicked.
+bool row_combo_button(const char* label, int* idx, const char* items,
+                      const char* button_label, OxIcon icon = OxIcon::None);
 bool row_check(const char* label, bool* v, bool disabled = false);
 bool row_color3(const char* label, float* rgb);   // themed swatch + R/G/B fields
 void keybind_row(const char* label, int& key_code);

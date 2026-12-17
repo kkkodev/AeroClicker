@@ -31,7 +31,7 @@ static ImVec4 ok_text_color() {
 
 static bool same_profile(const ClickerProfile& a, const ClickerProfile& b) {
     // Presets are not stored by index (the config only stores values), so "active" means the
-    // current profile still equals the preset. Editing any humanization value clears it.
+    // current profile still equals the preset. Editing any humanization value selects Custom.
     auto eq = [](double x, double y) { const double d = x - y; return d < 5e-4 && d > -5e-4; };
     return eq(a.cps_mean, b.cps_mean) && eq(a.cps_stddev, b.cps_stddev) &&
            eq(a.cps_min, b.cps_min) && eq(a.cps_max, b.cps_max) &&
@@ -54,10 +54,44 @@ static bool same_profile(const ClickerProfile& a, const ClickerProfile& b) {
            a.distribution == b.distribution;
 }
 
-static bool clicker_matches_any(const ClickerPreset* presets, const ClickerProfile& p) {
+static int clicker_match_index(const ClickerPreset* presets, const ClickerProfile& p) {
     for (int i = 0; i < PRESET_COUNT; i++)
-        if (same_profile(p, presets[i].profile)) return true;
-    return false;
+        if (same_profile(p, presets[i].profile)) return i;
+    return -1;
+}
+
+static bool clicker_matches_any(const ClickerPreset* presets, const ClickerProfile& p) {
+    return clicker_match_index(presets, p) >= 0;
+}
+
+// "Butterfly (16-22 CPS)" -> "Butterfly" over "16-22 CPS".
+static void preset_split_name(const char* name, char* title, size_t title_n,
+                              char* range, size_t range_n) {
+    const char* open = strstr(name, " (");
+    if (open) {
+        size_t n = (size_t)(open - name);
+        if (n >= title_n) n = title_n - 1;
+        memcpy(title, name, n);
+        title[n] = 0;
+        snprintf(range, range_n, "%s", open + 2);
+        if (char* close = strrchr(range, ')')) *close = 0;
+    } else {
+        snprintf(title, title_n, "%s", name);
+        if (range_n > 0) range[0] = 0;
+    }
+}
+
+static void clicker_preset_items(const ClickerPreset* presets, char* items, size_t n) {
+    size_t pos = 0;
+    for (int i = 0; i < PRESET_COUNT; i++) {
+        char title[48], range[32];
+        preset_split_name(presets[i].name, title, sizeof(title), range, sizeof(range));
+        const size_t len = strlen(title);
+        if (pos + len + 2 > n) break;
+        memcpy(items + pos, title, len + 1);
+        pos += len + 1;
+    }
+    if (pos < n) items[pos] = 0;
 }
 
 // Presets are a fixed grid of equal cells that fill the card's inner width. Three columns fit
@@ -90,20 +124,8 @@ static void preset_grid(const ClickerPreset* presets, ClickerProfile& profile, f
     for (int i = 0; i < PRESET_COUNT; i++) {
         ImGui::SetCursorPos(ImVec2(x0 + (float)(i % cols) * (tile_w + sp),
                                    grid_y + (float)(i / cols) * (tile_h + gap)));
-        // "Butterfly (16-22 CPS)" -> "Butterfly" over "16-22 CPS".
         char title[48], range[32];
-        const char* open = strstr(presets[i].name, " (");
-        if (open) {
-            size_t n = (size_t)(open - presets[i].name);
-            if (n >= sizeof(title)) n = sizeof(title) - 1;
-            memcpy(title, presets[i].name, n);
-            title[n] = 0;
-            snprintf(range, sizeof(range), "%s", open + 2);
-            if (char* close = strrchr(range, ')')) *close = 0;
-        } else {
-            snprintf(title, sizeof(title), "%s", presets[i].name);
-            range[0] = 0;
-        }
+        preset_split_name(presets[i].name, title, sizeof(title), range, sizeof(range));
         char id[32];
         snprintf(id, sizeof(id), "##preset%d", i);
         if (ox_preset_tile(id, title, range, ImVec2(tile_w, tile_h),
@@ -122,7 +144,10 @@ static void preset_grid(const ClickerPreset* presets, ClickerProfile& profile, f
     ImGui::SetCursorPos(ImVec2(x0 + (float)(PRESET_COUNT % cols) * (tile_w + sp),
                                grid_y + (float)(PRESET_COUNT / cols) * (tile_h + gap)));
     char sub[32];
-    snprintf(sub, sizeof(sub), "%.1f CPS", profile.cps_mean);
+    if (s_have_custom[which])
+        snprintf(sub, sizeof(sub), "%.1f CPS", s_custom[which].cps_mean);
+    else
+        snprintf(sub, sizeof(sub), "not set");
     if (ox_preset_tile("##preset_custom", "Custom", sub, ImVec2(tile_w, tile_h), custom_active)
         && !custom_active && s_have_custom[which]) {
         const int saved = profile.mouse_button;
@@ -143,10 +168,14 @@ static bool jump_matches_preset(const JumpResetProfile& p, const JumpResetPreset
            eq(p.hold_ms_max, q.hold_ms_max) && eq(p.cooldown_ms, q.cooldown_ms);
 }
 
-static bool jump_matches_any(const JumpResetProfile& p) {
+static int jump_match_index(const JumpResetProfile& p) {
     for (int i = 0; i < JUMP_RESET_PRESET_COUNT; i++)
-        if (jump_matches_preset(p, JUMP_RESET_PRESETS[i])) return true;
-    return false;
+        if (jump_matches_preset(p, JUMP_RESET_PRESETS[i])) return i;
+    return -1;
+}
+
+static bool jump_matches_any(const JumpResetProfile& p) {
+    return jump_match_index(p) >= 0;
 }
 
 static void jump_apply_preset(JumpResetProfile& p, const JumpResetPreset& q) {
@@ -211,7 +240,10 @@ static void jump_preset_grid(JumpResetProfile& p, float inner_w) {
         const int i = JUMP_RESET_PRESET_COUNT;
         ImGui::SetCursorPos(ImVec2(x0 + (float)i * (tile_w + sp), grid_y));
         char note[32];
-        snprintf(note, sizeof(note), "%.0f-%.0f ms", p.delay_ms_min, p.delay_ms_max);
+        if (s_have_custom)
+            snprintf(note, sizeof(note), "%.0f-%.0f ms", s_custom.delay_ms_min, s_custom.delay_ms_max);
+        else
+            snprintf(note, sizeof(note), "not set");
         if (ox_preset_tile("##jump_preset_custom", "Custom", note,
                            ImVec2(tile_w, tile_h), custom_active)
             && !custom_active && s_have_custom)
@@ -220,6 +252,29 @@ static void jump_preset_grid(JumpResetProfile& p, float inner_w) {
     // The tiles are placed at a fixed position, so the next row would otherwise start right on
     // their bottom edge. Leave the same gap the "Reaction preset" label has above them.
     ImGui::SetCursorPos(ImVec2(x0, grid_y + tile_h + st.ItemSpacing.y));
+}
+
+static void jump_reset_row(JumpResetProfile& p) {
+    static int s_choice = 1;   // Balanced
+    static int s_last_match = -1;
+    const int match = jump_match_index(p);
+    if (match != s_last_match) {
+        s_last_match = match;
+        if (match >= 0) s_choice = match;
+    }
+    char items[160];
+    size_t pos = 0;
+    for (int i = 0; i < JUMP_RESET_PRESET_COUNT; i++) {
+        const size_t len = strlen(JUMP_RESET_PRESETS[i].name);
+        if (pos + len + 2 > sizeof(items)) break;
+        memcpy(items + pos, JUMP_RESET_PRESETS[i].name, len + 1);
+        pos += len + 1;
+    }
+    items[pos] = 0;
+    if (row_combo_button("Reset to", &s_choice, items, "Reset", OxIcon::Refresh)) {
+        if (s_choice >= 0 && s_choice < JUMP_RESET_PRESET_COUNT)
+            jump_apply_preset(p, JUMP_RESET_PRESETS[s_choice]);
+    }
 }
 
 // Sprint reset presets mirror the jump reset ones: timing and chance only, with an automatic
@@ -235,10 +290,14 @@ static bool sprint_matches_preset(const SprintResetProfile& p, const SprintReset
            eq(p.tap_jitter_ms, q.tap_jitter_ms) && eq(p.cooldown_ms, q.cooldown_ms);
 }
 
-static bool sprint_matches_any(const SprintResetProfile& p) {
+static int sprint_match_index(const SprintResetProfile& p) {
     for (int i = 0; i < SPRINT_RESET_PRESET_COUNT; i++)
-        if (sprint_matches_preset(p, SPRINT_RESET_PRESETS[i])) return true;
-    return false;
+        if (sprint_matches_preset(p, SPRINT_RESET_PRESETS[i])) return i;
+    return -1;
+}
+
+static bool sprint_matches_any(const SprintResetProfile& p) {
+    return sprint_match_index(p) >= 0;
 }
 
 static void sprint_apply_preset(SprintResetProfile& p, const SprintResetPreset& q) {
@@ -299,13 +358,60 @@ static void sprint_preset_grid(SprintResetProfile& p, float inner_w) {
         const int i = SPRINT_RESET_PRESET_COUNT;
         ImGui::SetCursorPos(ImVec2(x0 + (float)i * (tile_w + sp), grid_y));
         char note[32];
-        snprintf(note, sizeof(note), "%.0f-%.0f ms", p.delay_ms_min, p.delay_ms_max);
+        if (s_have_custom)
+            snprintf(note, sizeof(note), "%.0f-%.0f ms", s_custom.delay_ms_min, s_custom.delay_ms_max);
+        else
+            snprintf(note, sizeof(note), "not set");
         if (ox_preset_tile("##sprint_preset_custom", "Custom", note,
                            ImVec2(tile_w, tile_h), custom_active)
             && !custom_active && s_have_custom)
             sprint_copy_timing(p, s_custom);
     }
     ImGui::SetCursorPos(ImVec2(x0, grid_y + tile_h + st.ItemSpacing.y));
+}
+
+static void sprint_reset_row(SprintResetProfile& p) {
+    static int s_choice = 1;   // Balanced
+    static int s_last_match = -1;
+    const int match = sprint_match_index(p);
+    if (match != s_last_match) {
+        s_last_match = match;
+        if (match >= 0) s_choice = match;
+    }
+    char items[160];
+    size_t pos = 0;
+    for (int i = 0; i < SPRINT_RESET_PRESET_COUNT; i++) {
+        const size_t len = strlen(SPRINT_RESET_PRESETS[i].name);
+        if (pos + len + 2 > sizeof(items)) break;
+        memcpy(items + pos, SPRINT_RESET_PRESETS[i].name, len + 1);
+        pos += len + 1;
+    }
+    items[pos] = 0;
+    if (row_combo_button("Reset to", &s_choice, items, "Reset", OxIcon::Refresh)) {
+        if (s_choice >= 0 && s_choice < SPRINT_RESET_PRESET_COUNT)
+            sprint_apply_preset(p, SPRINT_RESET_PRESETS[s_choice]);
+    }
+}
+
+static void clicker_reset_row(ClickerProfile& p, const ClickerPreset* presets) {
+    static int s_choice[2] = {1, 1};   // Jitter
+    static int s_last_match[2] = {-1, -1};
+    const int which = (presets == LEFT_PRESETS) ? 0 : 1;
+    const int match = clicker_match_index(presets, p);
+    if (match != s_last_match[which]) {
+        s_last_match[which] = match;
+        if (match >= 0) s_choice[which] = match;
+    }
+    char items[256];
+    clicker_preset_items(presets, items, sizeof(items));
+    if (row_combo_button("Reset to", &s_choice[which], items, "Reset", OxIcon::Refresh)) {
+        const int choice = s_choice[which];
+        if (choice >= 0 && choice < PRESET_COUNT) {
+            const int saved = p.mouse_button;
+            p = presets[choice].profile;
+            p.mouse_button = saved;
+        }
+    }
 }
 
 static int mode_to_idx(ActivationMode m) { return m == ActivationMode::TOGGLE ? 0 : (m == ActivationMode::HOLD ? 1 : 2); }
@@ -561,8 +667,12 @@ static void draw_home_tab(GuiState& state) {
 // ---------------- Advanced ----------------
 
 // One clicker's full timing controls. Drawn inside the Advanced tab's Left/Right dropdowns.
-static void draw_side_controls(ClickerProfile& p, ActivationMode mode) {
+static void draw_side_controls(ClickerProfile& p, const ClickerPreset* presets, ActivationMode mode) {
     ImGui::Spacing();
+    begin_panel("Preset", -1.0f, -1, OxIcon::Refresh);
+    clicker_reset_row(p, presets);
+    end_panel();
+
     begin_panel("Rate", -1.0f, -1, OxIcon::Gauge);
     row_slider("Speed (CPS)", &p.cps_mean, CPS_MEAN_LO, CPS_MEAN_HI, "%.1f");
     row_slider("CPS Variation", &p.cps_stddev, 0.0, 5.0, "%.2f");
@@ -632,12 +742,12 @@ static void draw_advanced_tab(GuiState& state) {
     // when both dropdowns are open and only one side has, say, fatigue breaks enabled.
     if (oxygen_disclosure("Left clicker##advanced_left", true)) {
         ImGui::PushID("advanced_left");
-        draw_side_controls(state.config.left, state.config.left_mode);
+        draw_side_controls(state.config.left, LEFT_PRESETS, state.config.left_mode);
         ImGui::PopID();
     }
     if (oxygen_disclosure("Right clicker##advanced_right", false)) {
         ImGui::PushID("advanced_right");
-        draw_side_controls(state.config.right, state.config.right_mode);
+        draw_side_controls(state.config.right, RIGHT_PRESETS, state.config.right_mode);
         ImGui::PopID();
     }
     ImGui::PopID();
@@ -941,6 +1051,7 @@ static void draw_mod_tab(GuiState& state) {
     // Presets change only the reaction timing; the filters below stay independent, so picking
     // "Blatant" does not quietly enable jumps in water or with a game menu open.
     jump_preset_grid(j, panel_inner());
+    jump_reset_row(j);
     // A movement filter is an alternative, not a layer: "forward" already implies moving,
     // so ticking one clears the other instead of leaving a redundant pair checked.
     if (row_check("Only while moving (WASD)", &j.moving_only) && j.moving_only)
@@ -1024,6 +1135,7 @@ static void draw_mod_tab(GuiState& state) {
     // Tap presets change only the timing values; the mode and filters below keep their own
     // settings, just like the jump reset presets.
     sprint_preset_grid(s, panel_inner());
+    sprint_reset_row(s);
     row_check("Only while moving forward (W)", &s.forward_only);
     row_check("Respect the slot filter", &s.use_slot_filter);
     // Only the tap tuning is advanced; the filters above stay visible because they change
