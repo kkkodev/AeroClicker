@@ -6,6 +6,9 @@
 
 // --- setup / input ---
 void setup_key_callbacks(GLFWwindow* window);
+// True while a keybind field is capturing, or for the physical press that just completed the
+// binding: that press belongs to the widget, not to a module toggle or macro.
+bool key_capture_consumes(int code);
 bool ui_pointer_over_window();   // cursor is over AeroClicker's own content area
 const char* key_name(int code);
 void set_big_font(ImFont* font);   // crisp large readout font (loaded at ~30px)

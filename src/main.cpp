@@ -4,6 +4,7 @@
 #include "combat.hpp"
 #include "config_file.hpp"
 #include "gui.hpp"
+#include "gui_widgets.hpp"
 #include "mc_link.hpp"
 #include "tracker.hpp"
 #include "uinput_device.hpp"
@@ -331,7 +332,7 @@ static void input_thread(Config& config, Clicker& left_clicker, Clicker& right_c
     // paths, since the same key can be bound on either device.
     auto handle_clicker_key = [&](bool left_side, int value) {
         Clicker& clicker = left_side ? left_clicker : right_clicker;
-        bool& armed = left_side ? gui_state.left_armed : gui_state.right_armed;
+        std::atomic<bool>& armed = left_side ? gui_state.left_armed : gui_state.right_armed;
         const ActivationMode mode = left_side ? config.left_mode : config.right_mode;
 
         const bool was = clicker_master_on(clicker, armed, mode);
@@ -381,7 +382,7 @@ static void input_thread(Config& config, Clicker& left_clicker, Clicker& right_c
     // while it is live.
     auto set_slot_master = [&](bool left_side, bool on) {
         Clicker& clicker = left_side ? left_clicker : right_clicker;
-        bool& armed = left_side ? gui_state.left_armed : gui_state.right_armed;
+        std::atomic<bool>& armed = left_side ? gui_state.left_armed : gui_state.right_armed;
         const ActivationMode mode = left_side ? config.left_mode : config.right_mode;
         if (mode == ActivationMode::MOUSE) {
             armed = on;
@@ -750,32 +751,36 @@ static void input_thread(Config& config, Clicker& left_clicker, Clicker& right_c
                 // grabbed, forward the key through the virtual device.
                 if (combat) combat->keyboard.on_physical(ev.code, ev.value);
 
-                // The two clickers may share one key. Test each side separately: an else-if
-                // chain would give the key to the left clicker only and the right one would
-                // never toggle.
-                const bool left_key  = ev.code == static_cast<unsigned>(config.key_left);
-                const bool right_key = ev.code == static_cast<unsigned>(config.key_right);
-                const bool jump_key  = ev.code == static_cast<unsigned>(config.key_jump_reset);
-                const bool sprint_key = ev.code == static_cast<unsigned>(config.key_sprint_reset);
-                if (left_key)  handle_clicker_key(true, ev.value);
-                if (right_key) handle_clicker_key(false, ev.value);
-                // Combat reset toggles. They write the config so the Settings checkbox and the
-                // next config save agree with the live state.
-                handle_reset_key(ev.code, ev.value);
-                // A toggle press is a good moment to clear a movement key the game may still
-                // hold after missing its release (a common start-of-match hitch).
-                if ((left_key || right_key || jump_key || sprint_key) &&
-                    ev.value == 1 && combat)
-                    combat->keyboard.release_unheld();
-                // A key that belongs to a clicker or a combat reset is not also a macro key.
-                if (!left_key && !right_key && !jump_key && !sprint_key && ev.value == 1 &&
-                    config.macros_enabled && !gui_state.in_menu) {
-                    for (int m = 0; m < MAX_MACROS; m++) {
-                        if (config.macros[m].key_bind > 0 &&
-                            ev.code == static_cast<unsigned>(config.macros[m].key_bind) &&
-                            config.macros[m].step_count > 0) {
-                            gui_state.macro_runner.toggle(config.macros[m], &gui_state.active_slot);
-                            break;
+                // A key pressed into the bind widget is being assigned, not toggling whatever
+                // key it used to be (or what an earlier field was already bound to).
+                if (!key_capture_consumes(ev.code)) {
+                    // The two clickers may share one key. Test each side separately: an else-if
+                    // chain would give the key to the left clicker only and the right one would
+                    // never toggle.
+                    const bool left_key  = ev.code == static_cast<unsigned>(config.key_left);
+                    const bool right_key = ev.code == static_cast<unsigned>(config.key_right);
+                    const bool jump_key  = ev.code == static_cast<unsigned>(config.key_jump_reset);
+                    const bool sprint_key = ev.code == static_cast<unsigned>(config.key_sprint_reset);
+                    if (left_key)  handle_clicker_key(true, ev.value);
+                    if (right_key) handle_clicker_key(false, ev.value);
+                    // Combat reset toggles. They write the config so the Settings checkbox and the
+                    // next config save agree with the live state.
+                    handle_reset_key(ev.code, ev.value);
+                    // A toggle press is a good moment to clear a movement key the game may still
+                    // hold after missing its release (a common start-of-match hitch).
+                    if ((left_key || right_key || jump_key || sprint_key) &&
+                        ev.value == 1 && combat)
+                        combat->keyboard.release_unheld();
+                    // A key that belongs to a clicker or a combat reset is not also a macro key.
+                    if (!left_key && !right_key && !jump_key && !sprint_key && ev.value == 1 &&
+                        config.macros_enabled && !gui_state.in_menu) {
+                        for (int m = 0; m < MAX_MACROS; m++) {
+                            if (config.macros[m].key_bind > 0 &&
+                                ev.code == static_cast<unsigned>(config.macros[m].key_bind) &&
+                                config.macros[m].step_count > 0) {
+                                gui_state.macro_runner.toggle(config.macros[m], &gui_state.active_slot);
+                                break;
+                            }
                         }
                     }
                 }
@@ -786,22 +791,27 @@ static void input_thread(Config& config, Clicker& left_clicker, Clicker& right_c
             while (read(mouse_fd, &ev, sizeof(ev)) == sizeof(ev)) {
                 if (ev.type == EV_KEY) {
                     // Same as the keyboard path: both clickers may be bound to this one
-                    // button, so each side is handled independently.
+                    // button, so each side is handled independently. A click on AeroClicker's
+                    // own interface (or one being captured as a binding) belongs to the UI,
+                    // never to a global toggle.
+                    const bool ui_click = gui_state.ui_hovered.load();
                     const bool left_key  = ev.code == static_cast<unsigned>(config.key_left);
                     const bool right_key = ev.code == static_cast<unsigned>(config.key_right);
                     const bool jump_key  = ev.code == static_cast<unsigned>(config.key_jump_reset);
                     const bool sprint_key = ev.code == static_cast<unsigned>(config.key_sprint_reset);
                     const bool is_bound_toggle = left_key || right_key ||
                                                  jump_key || sprint_key;
-                    if (left_key)  handle_clicker_key(true, ev.value);
-                    if (right_key) handle_clicker_key(false, ev.value);
-                    // Mouse buttons can toggle the resets too, whether or not the device is
-                    // grabbed; the grab only decides forwarding below.
-                    handle_reset_key(ev.code, ev.value);
-                    // Same as the keyboard path: a toggle is a safe point to clear a movement
-                    // key the game kept down after missing its release.
-                    if (is_bound_toggle && ev.value == 1 && combat)
-                        combat->keyboard.release_unheld();
+                    if (!ui_click && !key_capture_consumes(ev.code)) {
+                        if (left_key)  handle_clicker_key(true, ev.value);
+                        if (right_key) handle_clicker_key(false, ev.value);
+                        // Mouse buttons can toggle the resets too, whether or not the device is
+                        // grabbed; the grab only decides forwarding below.
+                        handle_reset_key(ev.code, ev.value);
+                        // Same as the keyboard path: a toggle is a safe point to clear a movement
+                        // key the game kept down after missing its release.
+                        if (is_bound_toggle && ev.value == 1 && combat)
+                            combat->keyboard.release_unheld();
+                    }
 
                     // Hotkey-only session (device not grabbed): the compositor already
                     // delivers these events, so never forward or re-inject them — doing so

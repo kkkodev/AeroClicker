@@ -19,8 +19,10 @@ struct GuiState {
     // that the reset modules are unavailable instead of pretending the toggles work.
     Combat* combat = nullptr;
 
-    bool left_armed = false;
-    bool right_armed = false;
+    // Written by the input thread (bound keys, slot activation) and by the GUI (L/R pills),
+    // read by both, so the mode flags are atomic too.
+    std::atomic<bool> left_armed{false};
+    std::atomic<bool> right_armed{false};
     // Written by the input thread (the bridge mod's screen flag) and by the GUI (the L/R
     // pills), read by both, so it is atomic.
     std::atomic<bool> in_menu{false};

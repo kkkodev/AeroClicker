@@ -440,18 +440,18 @@ static const char* pause_reason_text(uint32_t mask) {
 static void toggle_clicker_pill(GuiState& state, bool left_side) {
     Clicker& clicker = left_side ? state.left : state.right;
     const ActivationMode mode = left_side ? state.config.left_mode : state.config.right_mode;
-    bool& armed = left_side ? state.left_armed : state.right_armed;
+    std::atomic<bool>& armed = left_side ? state.left_armed : state.right_armed;
     // The pill shows the master on/off state. In MOUSE mode that is the armed flag (the
     // clicker only runs while the physical button is held), so beep on arming rather than
     // on the transient enabled flag.
-    const bool was = (mode == ActivationMode::MOUSE) ? armed : clicker.is_enabled();
+    const bool was = (mode == ActivationMode::MOUSE) ? armed.load() : clicker.is_enabled();
     if (mode == ActivationMode::MOUSE) {
         armed = !armed;
         if (!armed) clicker.set_enabled(false);
     } else {
         clicker.toggle();
     }
-    const bool now = (mode == ActivationMode::MOUSE) ? armed : clicker.is_enabled();
+    const bool now = (mode == ActivationMode::MOUSE) ? armed.load() : clicker.is_enabled();
     if (state.config.audio_enabled && now != was) {
         if (now) Audio::beep_on();
         else Audio::beep_off();

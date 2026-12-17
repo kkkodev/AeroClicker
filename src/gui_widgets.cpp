@@ -8,11 +8,40 @@
 #include <cstring>
 #include <cfloat>
 #include <cctype>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 
-static int* g_binding_target = nullptr;
+static std::atomic<int*> g_binding_target{nullptr};
+// The physical key/button press that completed a binding is still delivered to the input thread
+// as an ordinary evdev event. Remember it briefly so that press toggles nothing (especially
+// when all four modules are being assigned the same mouse button).
+static std::atomic<int> g_captured_code{0};
+static std::atomic<int64_t> g_captured_until_ns{0};
 static ImVec2 g_binding_rect_min(0, 0), g_binding_rect_max(0, 0);
 static double g_bind_block_until = 0.0;
 static ImFont* g_font_big = nullptr;
+
+static int64_t steady_now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static void finish_binding(int captured_code) {
+    if (captured_code > 0) {
+        g_captured_code.store(captured_code, std::memory_order_relaxed);
+        g_captured_until_ns.store(steady_now_ns() + 500'000'000LL, std::memory_order_relaxed);
+    } else {
+        g_captured_code.store(0, std::memory_order_relaxed);
+    }
+    g_binding_target.store(nullptr, std::memory_order_release);
+}
+
+bool key_capture_consumes(int code) {
+    if (g_binding_target.load(std::memory_order_acquire) != nullptr) return true;
+    if (code <= 0 || g_captured_code.load(std::memory_order_relaxed) != code) return false;
+    return steady_now_ns() < g_captured_until_ns.load(std::memory_order_relaxed);
+}
 
 // Used to pause synthesized clicks while the cursor is over AeroClicker's own window: a
 // synthetic press/release stream landing on our UI arrives faster than the user's own press,
@@ -617,14 +646,25 @@ static int glfw_to_evdev(int glfw_key) {
 }
 
 static void key_callback(GLFWwindow*, int key, int, int action, int) {
-    if (!g_binding_target || action != GLFW_PRESS) return;
-    if (key == GLFW_KEY_ESCAPE) *g_binding_target = 0;
-    else { int evdev = glfw_to_evdev(key); if (evdev >= 0) *g_binding_target = evdev; }
-    g_binding_target = nullptr;
+    int* target = g_binding_target.load(std::memory_order_acquire);
+    if (!target || action != GLFW_PRESS) return;
+    int captured = 0;
+    if (key == GLFW_KEY_ESCAPE) {
+        *target = 0;
+        captured = KEY_ESC;
+    } else {
+        int evdev = glfw_to_evdev(key);
+        if (evdev >= 0) {
+            *target = evdev;
+            captured = evdev;
+        }
+    }
+    finish_binding(captured);
 }
 
 static void mouse_button_callback(GLFWwindow* window, int button, int action, int) {
-    if (!g_binding_target || action != GLFW_PRESS) return;
+    int* target = g_binding_target.load(std::memory_order_acquire);
+    if (!target || action != GLFW_PRESS) return;
     // Left/right clicks cannot be used as a toggle/activation key: the clicker listens on the
     // keyboard path, and in MOUSE mode those are the buttons it is supposed to synthesise.
     // Clicking the armed field is ignored (with a short inline note); clicking anywhere else
@@ -636,7 +676,7 @@ static void mouse_button_callback(GLFWwindow* window, int button, int action, in
             my >= g_binding_rect_min.y && my <= g_binding_rect_max.y) {
             g_bind_block_until = glfwGetTime() + 1.6;
         } else {
-            g_binding_target = nullptr;
+            finish_binding(0);
         }
         return;
     }
@@ -647,14 +687,22 @@ static void mouse_button_callback(GLFWwindow* window, int button, int action, in
         case GLFW_MOUSE_BUTTON_5: evdev = BTN_EXTRA; break;
         default: if (button >= 6) evdev = BTN_FORWARD + (button - 6); break;
     }
-    if (evdev >= 0) *g_binding_target = evdev;
-    g_binding_target = nullptr;
+    if (evdev >= 0) *target = evdev;
+    finish_binding(evdev);
+}
+
+// Losing focus while waiting for a key must cancel the capture, otherwise the input thread
+// would keep ignoring hotkeys while the game is active.
+static void window_focus_callback(GLFWwindow*, int focused) {
+    if (!focused && g_binding_target.load(std::memory_order_acquire) != nullptr)
+        finish_binding(0);
 }
 
 void setup_key_callbacks(GLFWwindow* window) {
     glfwSetKeyCallback(window, key_callback);
     glfwSetMouseButtonCallback(window, mouse_button_callback);
     glfwSetCursorEnterCallback(window, cursor_enter_callback);
+    glfwSetWindowFocusCallback(window, window_focus_callback);
 }
 
 
@@ -1379,7 +1427,7 @@ bool row_color3(const char* label, float* rgb) {
 // ---------- keybind rows ----------
 
 static void keybind_label_buf(char* buf, size_t n, const char* label, int& key_code) {
-    if (g_binding_target == &key_code) {
+    if (g_binding_target.load(std::memory_order_acquire) == &key_code) {
         if (glfwGetTime() < g_bind_block_until) snprintf(buf, n, "L/R not allowed##%s", label);
         else                                    snprintf(buf, n, "Press a key...##%s", label);
     }
@@ -1392,8 +1440,8 @@ static void keybind_label_buf(char* buf, size_t n, const char* label, int& key_c
 static void begin_binding(int& key_code) {
     // Keep a recently shown "L/R not allowed" note when the user clicks the armed field again;
     // only reset it when capture moves to a different field.
-    if (g_binding_target != &key_code) g_bind_block_until = 0.0;
-    g_binding_target = &key_code;
+    if (g_binding_target.load(std::memory_order_acquire) != &key_code) g_bind_block_until = 0.0;
+    g_binding_target.store(&key_code, std::memory_order_release);
     g_binding_rect_min = ImGui::GetItemRectMin();
     g_binding_rect_max = ImGui::GetItemRectMax();
 }
@@ -1405,13 +1453,13 @@ void keybind_row(const char* label, int& key_code) {
     // Same column as the sliders and combos in this panel, so the whole card lines up.
     ImGui::SetCursorScreenPos(ImVec2(ctrl_x_for(label, start.x), start.y));
     char buf[64]; keybind_label_buf(buf, sizeof(buf), label, key_code);
-    if (oxygen_field_button(buf, ImVec2(140, 0), g_binding_target == &key_code)) begin_binding(key_code);
+    if (oxygen_field_button(buf, ImVec2(140, 0), g_binding_target.load(std::memory_order_acquire) == &key_code)) begin_binding(key_code);
 }
 
 void stacked_keybind(const char* label, int& key_code, float w) {
     ImGui::TextDisabled("%s", label);
     char buf[64]; keybind_label_buf(buf, sizeof(buf), label, key_code);
-    if (oxygen_field_button(buf, ImVec2(w, 0), g_binding_target == &key_code)) begin_binding(key_code);
+    if (oxygen_field_button(buf, ImVec2(w, 0), g_binding_target.load(std::memory_order_acquire) == &key_code)) begin_binding(key_code);
 }
 
 // ---------- flat panels (cards) ----------
