@@ -222,13 +222,8 @@ public:
         clean(cfg.left);
         clean(cfg.right);
 
-        // Left, right and middle mouse are game inputs (mining, placing, pick block), so a
-        // global hotkey on them fires every time the game uses that button. Old configs that
-        // bound one are moved back to the default instead of toggling modules mid-fight.
         auto key = [](int& k, int fallback) {
-            if (k < 0 || k > KEY_MAX ||
-                k == BTN_LEFT || k == BTN_RIGHT || k == BTN_MIDDLE)
-                k = fallback;
+            if (k < 0 || k > KEY_MAX) k = fallback;
         };
         key(cfg.key_left, KEY_F6);
         key(cfg.key_right, KEY_F7);

@@ -283,9 +283,9 @@ first start so profiles and keybinds survive the rename.
 - Install the bridge jar, restart Minecraft, and check that Mod → Global says `Bridge mod: live`.
 - Slot activation, the menu pause, both gates and the resets do nothing without it.
 
-**A module switched itself off**
-- Left, right and middle mouse are game buttons (middle click is pick block) and cannot be
-  bound as hotkeys. Use a keyboard key or a side mouse button; the defaults are F6–F10.
+**A clicker switched itself off**
+- A mouse button bound as a toggle is also a game button (middle click is pick block).
+  Bind toggles to keys the game does not use; the defaults are F6–F10.
 
 **Jump or sprint reset does nothing**
 - Both need a live bridge link and the current jar.
