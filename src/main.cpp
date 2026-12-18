@@ -793,12 +793,21 @@ static void input_thread(Config& config, Clicker& left_clicker, Clicker& right_c
                     // Same as the keyboard path: both clickers may be bound to this one
                     // button, so each side is handled independently. A click on AeroClicker's
                     // own interface (or one being captured as a binding) belongs to the UI,
-                    // never to a global toggle.
+                    // never to a global toggle. Left, right and middle are game buttons
+                    // (middle is pick block): even a stale config that still names one must
+                    // not toggle modules while playing, so they never act as hotkeys.
                     const bool ui_click = gui_state.ui_hovered.load();
-                    const bool left_key  = ev.code == static_cast<unsigned>(config.key_left);
-                    const bool right_key = ev.code == static_cast<unsigned>(config.key_right);
-                    const bool jump_key  = ev.code == static_cast<unsigned>(config.key_jump_reset);
-                    const bool sprint_key = ev.code == static_cast<unsigned>(config.key_sprint_reset);
+                    const bool game_button = ev.code == BTN_LEFT ||
+                                             ev.code == BTN_RIGHT ||
+                                             ev.code == BTN_MIDDLE;
+                    const bool left_key  = !game_button &&
+                                           ev.code == static_cast<unsigned>(config.key_left);
+                    const bool right_key = !game_button &&
+                                           ev.code == static_cast<unsigned>(config.key_right);
+                    const bool jump_key  = !game_button &&
+                                           ev.code == static_cast<unsigned>(config.key_jump_reset);
+                    const bool sprint_key = !game_button &&
+                                            ev.code == static_cast<unsigned>(config.key_sprint_reset);
                     const bool is_bound_toggle = left_key || right_key ||
                                                  jump_key || sprint_key;
                     if (!ui_click && !key_capture_consumes(ev.code)) {

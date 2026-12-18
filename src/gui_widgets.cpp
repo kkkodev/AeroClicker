@@ -20,6 +20,7 @@ static std::atomic<int> g_captured_code{0};
 static std::atomic<int64_t> g_captured_until_ns{0};
 static ImVec2 g_binding_rect_min(0, 0), g_binding_rect_max(0, 0);
 static double g_bind_block_until = 0.0;
+static const char* g_bind_block_note = "L/R not allowed";
 static ImFont* g_font_big = nullptr;
 
 static int64_t steady_now_ns() {
@@ -665,15 +666,18 @@ static void key_callback(GLFWwindow*, int key, int, int action, int) {
 static void mouse_button_callback(GLFWwindow* window, int button, int action, int) {
     int* target = g_binding_target.load(std::memory_order_acquire);
     if (!target || action != GLFW_PRESS) return;
-    // Left/right clicks cannot be used as a toggle/activation key: the clicker listens on the
-    // keyboard path, and in MOUSE mode those are the buttons it is supposed to synthesise.
-    // Clicking the armed field is ignored (with a short inline note); clicking anywhere else
-    // still cancels the capture as before.
-    if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT) {
+    // Left, right and middle clicks are game buttons (mining, placing, pick block), so they
+    // cannot be used as a global toggle/activation key. Left/right are also the buttons a
+    // MOUSE-mode clicker synthesises. Clicking the armed field shows a short inline note;
+    // clicking anywhere else still cancels the capture as before.
+    if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT ||
+        button == GLFW_MOUSE_BUTTON_MIDDLE) {
         double mx = 0.0, my = 0.0;
         glfwGetCursorPos(window, &mx, &my);
         if (mx >= g_binding_rect_min.x && mx <= g_binding_rect_max.x &&
             my >= g_binding_rect_min.y && my <= g_binding_rect_max.y) {
+            g_bind_block_note = (button == GLFW_MOUSE_BUTTON_MIDDLE)
+                              ? "Mouse M in game" : "L/R not allowed";
             g_bind_block_until = glfwGetTime() + 1.6;
         } else {
             finish_binding(0);
@@ -682,7 +686,6 @@ static void mouse_button_callback(GLFWwindow* window, int button, int action, in
     }
     int evdev = -1;
     switch (button) {
-        case GLFW_MOUSE_BUTTON_MIDDLE: evdev = BTN_MIDDLE; break;
         case GLFW_MOUSE_BUTTON_4: evdev = BTN_SIDE; break;
         case GLFW_MOUSE_BUTTON_5: evdev = BTN_EXTRA; break;
         default: if (button >= 6) evdev = BTN_FORWARD + (button - 6); break;
@@ -1428,7 +1431,7 @@ bool row_color3(const char* label, float* rgb) {
 
 static void keybind_label_buf(char* buf, size_t n, const char* label, int& key_code) {
     if (g_binding_target.load(std::memory_order_acquire) == &key_code) {
-        if (glfwGetTime() < g_bind_block_until) snprintf(buf, n, "L/R not allowed##%s", label);
+        if (glfwGetTime() < g_bind_block_until) snprintf(buf, n, "%s##%s", g_bind_block_note, label);
         else                                    snprintf(buf, n, "Press a key...##%s", label);
     }
     else if (key_code == 0)            snprintf(buf, n, "Click to bind##%s", label);

@@ -135,6 +135,10 @@ public final class StateExport implements ClientModInitializer {
                 // Fast pass: only the two counters that drive the combat resets. The snapshot
                 // below has already run once, so lastPlayer/lastHurtTime/lastHealth are seeded.
                 if (player != null && player == binding.lastPlayer) {
+                    // Sample projectiles on the fast pass too. An arrow covers three blocks per
+                    // tick, so the 50 ms full pass can miss the single tick it spends next to
+                    // the player before landing; at 10 ms a flying projectile is always seen.
+                    binding.trackProjectiles(mc, player);
                     binding.sampleMotion(player);
                     int ground = binding.groundState(player);
                     int water = binding.waterState(player);
@@ -234,6 +238,11 @@ public final class StateExport implements ClientModInitializer {
             b.lastHealth = -1.0f;
             b.lastHurtRiseMs = -1_000_000L;
             b.lastHealthDropMs = -1_000_000L;
+            b.pendingTick = false;
+            b.pendingStrict = false;
+            b.pendingGround = -1;
+            b.pendingWater = -1;
+            b.pendingUntilMs = -1;
             b.lastSwing = null;
             b.lastExactTarget = 0;
             b.lastProjectiles = new java.util.ArrayList<>();
@@ -248,9 +257,7 @@ public final class StateExport implements ClientModInitializer {
         int slot = (Integer) b.getSelectedSlot.invoke(inventory);
         String line = "slot=" + (slot >= 0 && slot < 9 ? slot : -1)
                     + " screen=" + (screenOpen(b, mc) ? 1 : 0);
-        // Sampled before the counters: a projectile that vanished this poll is what names
-        // the attacker of a hurt tick without a damage source.
-        b.trackProjectiles(mc, player);
+        // Projectiles are sampled in the fast pass every poll (see loop()).
         b.sampleMotion(player);
         // Posture is sampled first so hurtState can latch it for the hit it is about to report.
         // The counters still have to be read before the snapshot, since the hurt counter is what
@@ -440,6 +447,16 @@ public final class StateExport implements ClientModInitializer {
         // Remember when each signal was last seen so the second one is not counted twice.
         long lastHurtRiseMs = -1_000_000L;
         long lastHealthDropMs = -1_000_000L;
+        // A damage tick noticed from health before the hurt animation (or vice versa) can fail
+        // attribution on its first poll: on a 1.8 server the projectile that caused it is still
+        // present for a moment. Keep the tick pending briefly and retry when the second signal
+        // or the vanishing arrow arrives; once attributed, later signals of the same tick are
+        // ignored instead of counting the hit twice.
+        boolean pendingTick;
+        boolean pendingStrict;
+        int pendingGround = -1;
+        int pendingWater = -1;
+        long pendingUntilMs = -1;
         Object lastSwing;
         int lastExactTarget;
         long hurtCounter;
@@ -454,6 +471,7 @@ public final class StateExport implements ClientModInitializer {
         final Method getDeltaMovement;
         final Method projectileOwner;
         final Class<?> entityClass;
+        final Class<?> projectileClass;
         List<Track> lastProjectiles = new java.util.ArrayList<>();
         int pendingProjectileSide;
         int pendingProjectilePolls;
@@ -642,14 +660,16 @@ public final class StateExport implements ClientModInitializer {
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
             Method owner = null;
+            Class<?> projectileType = null;
             try {
-                owner = Class.forName("net.minecraft.world.entity.projectile.Projectile")
-                             .getMethod("getOwner");
+                projectileType = Class.forName("net.minecraft.world.entity.projectile.Projectile");
+                owner = projectileType.getMethod("getOwner");
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
             getDeltaMovement = delta;
             projectileOwner = owner;
             entityClass = entityType2;
+            projectileClass = projectileType;
 
             // Where a block hit landed, so the extended ray can stop at the wall instead of
             // reporting a player behind it.
@@ -1080,36 +1100,38 @@ public final class StateExport implements ClientModInitializer {
                     // The animation and the health update describe the same damage tick when
                     // they land close together. Count it once: a later health drop after a
                     // hurtTime rise (or the other way around) must not fire a second reset.
-                    boolean newTick;
-                    if (hurtRose && healthFell) newTick = true;
-                    else if (hurtRose) newTick = wallNow - lastHealthDropMs > 100;
-                    else if (healthFell) newTick = wallNow - lastHurtRiseMs > 100;
-                    else newTick = false;
+                    boolean newTick = false;
+                    boolean sameTick = false;
+                    if (hurtRose && healthFell) {
+                        newTick = true;
+                    } else if (hurtRose) {
+                        if (wallNow - lastHealthDropMs <= 100) sameTick = true;
+                        else newTick = true;
+                    } else if (healthFell) {
+                        if (wallNow - lastHurtRiseMs <= 100) sameTick = true;
+                        else newTick = true;
+                    }
                     if (hurtRose) lastHurtRiseMs = wallNow;
                     if (healthFell) lastHealthDropMs = wallNow;
                     if (newTick) {
                         seenCounter++;
-                        // The fast pass can see a damage tick between two full snapshots, so
-                        // refresh the projectile list here before naming the attacker: an
-                        // arrow that vanished this pass is the strongest 1.8 hit cue.
-                        trackProjectiles(mc, self);
-                        // Fall, fire, lava, drowning and starvation raise hurtTime too, but no
-                        // entity dealt them. classifyHit names the attacker and its side, or
-                        // returns none, so those ticks never bump either counter.
-                        int side = classifyHit(mc, self, !hurtRose);
-                        if (side != HIT_NONE) {
-                            hurtCounter++;
-                            // Posture before the knockback: this poll is already post-hit, so
-                            // the previous sample is the one that saw the player as they were
-                            // when the damage landed. A missing previous sample falls back to
-                            // this one rather than leaving the hit unclassified.
-                            hurtGround = prevGround >= 0 ? prevGround : nowGround;
-                            hurtWater = prevWater >= 0 ? prevWater : nowWater;
-                            if (side == HIT_BEHIND) backCounter++;
-                        }
+                        // Posture before the knockback: this poll is already post-hit, so the
+                        // previous sample is the one that saw the player as they were when the
+                        // damage landed. A missing previous sample falls back to this one.
+                        pendingGround = prevGround >= 0 ? prevGround : nowGround;
+                        pendingWater = prevWater >= 0 ? prevWater : nowWater;
+                        pendingStrict = !hurtRose;
+                        pendingUntilMs = wallNow + 120;
+                        pendingTick = true;
+                        attributePending(mc, self, true);
+                    } else if (pendingTick && (sameTick || wallNow <= pendingUntilMs)) {
+                        // The second signal of the same tick, or a later poll while a vanished
+                        // projectile is still being sampled: retry without counting seen again.
+                        if (wallNow <= pendingUntilMs) attributePending(mc, self, false);
                     }
-                    lastHurtTime = hurtNow;
+                    if (pendingTick && wallNow > pendingUntilMs) pendingTick = false;
                 }
+                lastHurtTime = hurtNow;
                 lastHealth = health;
                 prevGround = nowGround;
                 prevWater = nowWater;
@@ -1117,6 +1139,20 @@ public final class StateExport implements ClientModInitializer {
             } catch (ReflectiveOperationException | RuntimeException e) {
                 return -1;
             }
+        }
+
+        /** Attribute the pending tick, or drop the retry while leaving `seen` counted. */
+        private void attributePending(Object mc, Object self, boolean allowMelee) {
+            int side = classifyHit(mc, self, pendingStrict, allowMelee);
+            if (side == HIT_NONE) return;
+            hurtCounter++;
+            // Fall, fire, lava, drowning and starvation raise hurtTime too, but no entity
+            // dealt them. classifyHit names the attacker and its side, or returns none, so
+            // those ticks never bump either counter.
+            hurtGround = pendingGround;
+            hurtWater = pendingWater;
+            if (side == HIT_BEHIND) backCounter++;
+            pendingTick = false;
         }
 
         /** Current health, or -1 when this mapping does not expose it. */
@@ -1167,19 +1203,25 @@ public final class StateExport implements ClientModInitializer {
          * anything else (a 1.8 packet translated by ViaFabricPlus carries a source with no
          * attacker) falls through to the local evidence in {@link #classifyLocally}.</p>
          */
-        private int classifyHit(Object mc, Object self, boolean strict) {
+        private int classifyHit(Object mc, Object self, boolean strict, boolean allowMelee) {
             int fromSource = classifyFromSource(self);
             if (fromSource != -1) return fromSource;
-            return classifyLocally(mc, self, strict);
+            return classifyLocally(mc, self, strict, allowMelee);
         }
 
         /** -1 = the source says nothing about an attacker, 0 = environmental, 1/2 = front/back. */
         private int classifyFromSource(Object self) {
             Object source = damageSource(self);
             if (source == null) return -1;
-            Object attacker = entityOf(source, damageEntity);
-            if (attacker != null && attacker != self) return sideOf(attacker, self);
             Object direct = entityOf(source, damageDirectEntity);
+            Object attacker = entityOf(source, damageEntity);
+            // For an arrow or trident the causing entity is the shooter standing somewhere
+            // else; the projectile's own flight direction is what says which side it came from.
+            if (direct != null && direct != self &&
+                (livingClass == null || !livingClass.isInstance(direct))) {
+                return sideOf(direct, self);
+            }
+            if (attacker != null && attacker != self) return sideOf(attacker, self);
             if (direct != null && direct != self) return sideOf(direct, self);
             return environmental(source) ? HIT_NONE : -1;
         }
@@ -1231,13 +1273,17 @@ public final class StateExport implements ClientModInitializer {
          * module stays quiet. A health-only tick (the hurt animation was missed) needs a swing
          * or a projectile too, which keeps starvation and fire ticks out.</p>
          */
-        private int classifyLocally(Object mc, Object self, boolean strict) {
+        private int classifyLocally(Object mc, Object self, boolean strict, boolean allowMelee) {
             if (pendingProjectilePolls > 0) {
                 int side = pendingProjectileSide;
                 pendingProjectilePolls = 0;
                 pendingProjectileSide = HIT_NONE;
                 if (side != HIT_NONE) return side;
             }
+            // A delayed retry only accepts a projectile that vanished in the meantime. Asking
+            // nearby entities again could turn a fall tick into a hit just because somebody
+            // happened to swing nearby during the retry window.
+            if (!allowMelee) return HIT_NONE;
 
             List<?> entities = nearbyLiving(mc, self);
             if (entities == null || entities.isEmpty()) return HIT_NONE;
@@ -1355,6 +1401,18 @@ public final class StateExport implements ClientModInitializer {
             return dotTo(projectile, self) < -0.25;
         }
 
+        /** Whether the projectile was flying toward the player on its last sample. */
+        private boolean aimedAtPlayer(Object projectile, Object self, double[] motion) {
+            if (motion == null || getX == null || getZ == null) return true;
+            try {
+                double dx = (Double) getX.invoke(self) - (Double) getX.invoke(projectile);
+                double dz = (Double) getZ.invoke(self) - (Double) getZ.invoke(projectile);
+                return dx * motion[0] + dz * motion[2] >= 0.0;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return true;
+            }
+        }
+
         private double[] motionOf(Object entity) {
             if (getDeltaMovement == null || vecX == null || vecY == null || vecZ == null) {
                 return null;
@@ -1383,25 +1441,37 @@ public final class StateExport implements ClientModInitializer {
             try {
                 Object world = level.get(mc);
                 if (world == null) return;
-                Object search = inflate.invoke(getBoundingBox.invoke(self), 3.0);
+                // Include the flight step before the hit: a full-charge arrow moves about three
+                // blocks a tick, so its last sample can be almost that far from the player.
+                Object search = inflate.invoke(getBoundingBox.invoke(self), 4.0);
                 Predicate<Object> wanted = e -> e != self && isProjectile(e) &&
                                                 !ownedByPlayer(e, self);
+                Class<?> filter = projectileClass != null ? projectileClass : entityClass;
                 List<?> found = (List<?>) getEntitiesOfClass.invoke(
-                    world, entityClass, search, wanted);
+                    world, filter, search, wanted);
                 List<Track> now = new java.util.ArrayList<>();
                 if (found != null) {
                     for (Object entity : found) {
+                        double[] motion = motionOf(entity);
+                        boolean moving = motion == null ||
+                            Math.abs(motion[0]) + Math.abs(motion[1]) + Math.abs(motion[2]) > 0.05;
                         now.add(new Track(entity, horizontalDistance(entity, self),
-                                          projectileBehind(entity, self)));
+                                          projectileBehind(entity, self), moving,
+                                          aimedAtPlayer(entity, self, motion)));
                     }
                 }
-                // A hit can land either side of the sample, so the flag survives one poll.
+                // A hit can land either side of the sample, so the flag survives several
+                // polls: hurtTime and the projectile removal can arrive a tick apart.
                 if (pendingProjectilePolls > 0) pendingProjectilePolls--;
+                Track vanished = null;
                 for (Track was : lastProjectiles) {
-                    if (was.distance > 2.5 || present(now, was.entity)) continue;
-                    pendingProjectileSide = was.behind ? HIT_BEHIND : HIT_FRONT;
-                    pendingProjectilePolls = 2;
-                    break;
+                    if (!was.moving || !was.aimed || was.distance > 3.75 ||
+                        present(now, was.entity)) continue;
+                    if (vanished == null || was.distance < vanished.distance) vanished = was;
+                }
+                if (vanished != null) {
+                    pendingProjectileSide = vanished.behind ? HIT_BEHIND : HIT_FRONT;
+                    pendingProjectilePolls = 8;   // about 80 ms at the 10 ms fast pass
                 }
                 lastProjectiles = now;
             } catch (ReflectiveOperationException | RuntimeException ignored) {
@@ -1438,14 +1508,19 @@ public final class StateExport implements ClientModInitializer {
             return false;
         }
 
-        /** An arrow, spectral arrow, trident, snowball or egg, whatever the mapping calls it. */
+        /** An arrow, spectral arrow, trident, snowball, egg and the other damaging throws. */
         private static boolean isProjectile(Object entity) {
             for (Class<?> c = entity.getClass(); c != null; c = c.getSuperclass()) {
                 String name = c.getName();
-                if (name.endsWith(".Arrow") || name.endsWith("ArrowEntity") ||
-                    name.endsWith(".ThrownTrident") || name.endsWith("TridentEntity") ||
-                    name.endsWith(".Snowball") || name.endsWith("SnowballEntity") ||
-                    name.endsWith(".ThrownEgg") || name.endsWith("EggEntity")) {
+                if (name.endsWith("Arrow") || name.endsWith("ArrowEntity") ||
+                    name.endsWith("Trident") || name.endsWith("TridentEntity") ||
+                    name.endsWith("Snowball") || name.endsWith("SnowballEntity") ||
+                    name.endsWith("ThrownEgg") || name.endsWith("EggEntity") ||
+                    name.endsWith("ThrownPotion") || name.endsWith("PotionEntity") ||
+                    name.endsWith("Fireball") || name.endsWith("WitherSkull") ||
+                    name.endsWith("WindCharge") || name.endsWith("FireworkRocket") ||
+                    name.endsWith("FireworkRocketEntity") ||
+                    name.endsWith("ShulkerBullet") || name.endsWith("LlamaSpit")) {
                     return true;
                 }
             }
@@ -1467,11 +1542,15 @@ public final class StateExport implements ClientModInitializer {
             final Object entity;
             final double distance;
             final boolean behind;
+            final boolean moving;
+            final boolean aimed;
 
-            Track(Object entity, double distance, boolean behind) {
+            Track(Object entity, double distance, boolean behind, boolean moving, boolean aimed) {
                 this.entity = entity;
                 this.distance = distance;
                 this.behind = behind;
+                this.moving = moving;
+                this.aimed = aimed;
             }
         }
 
