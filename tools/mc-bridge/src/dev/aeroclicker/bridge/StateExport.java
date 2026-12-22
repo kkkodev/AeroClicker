@@ -390,6 +390,7 @@ public final class StateExport implements ClientModInitializer {
         final Method stackIsEmpty;
         final Method stackItem;
         final Class<?> blockItemClass;
+        final Method blockItemBlock;
         // Sword check: the registry id is the only stable test across versions (SwordItem is
         // gone in 26.3 and modded swords are only guaranteed a name ending in "_sword").
         final Object itemRegistry;
@@ -547,6 +548,7 @@ public final class StateExport implements ClientModInitializer {
             // Optional: a mapping that renames the item API must not take slot and menu down
             // with it. When this fails, block is reported as -1 and the app's gate is inert.
             Method getItem = null, isEmpty = null, getStackItem = null;
+            Method blockItemGetBlock = null;
             Class<?> blockItem = null;
             try {
                 getItem = inventory.getMethod("getItem", int.class);
@@ -554,12 +556,14 @@ public final class StateExport implements ClientModInitializer {
                 isEmpty = stack.getMethod("isEmpty");
                 getStackItem = stack.getMethod("getItem");
                 blockItem = Class.forName("net.minecraft.world.item.BlockItem");
+                blockItemGetBlock = blockItem.getMethod("getBlock");
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
             invGetItem = getItem;
             stackIsEmpty = isEmpty;
             stackItem = getStackItem;
             blockItemClass = blockItem;
+            blockItemBlock = blockItemGetBlock;
 
             // Optional too: the sword gate reports -1 (inert) if the registry mapping is not
             // what this version calls it.
@@ -841,17 +845,45 @@ public final class StateExport implements ClientModInitializer {
             isShiftKeyDown = shiftDown;
         }
 
-        /** 1 = a block (placeable), 0 = anything else or an empty hand, -1 = cannot tell. */
+        /**
+         * 1 = a block (placeable), 0 = anything else or an empty hand, -1 = cannot tell.
+         *
+         * <p>Carrots, potatoes, berries, seeds, kelp and similar crops are
+         * {@code BlockItem}s in newer versions because they plant their crop block, even
+         * though right-clicking a normal block eats or does nothing rather than placing a
+         * block. They must not open the right clicker's placeable-block gate.</p>
+         */
         int blockState(Object inventory, int slot) {
             if (invGetItem == null) return -1;
             try {
                 Object stack = invGetItem.invoke(inventory, slot);
                 if (stack == null || (Boolean) stackIsEmpty.invoke(stack)) return 0;
                 Object item = stackItem.invoke(stack);
-                return item != null && blockItemClass.isInstance(item) ? 1 : 0;
+                if (item == null || !blockItemClass.isInstance(item)) return 0;
+                return isCropItem(item) ? 0 : 1;
             } catch (ReflectiveOperationException | RuntimeException e) {
                 return -1;
             }
+        }
+
+        /** True for a BlockItem whose block is a crop/planting rather than a placeable block. */
+        private boolean isCropItem(Object item) {
+            if (blockItemBlock == null) return false;
+            try {
+                Object block = blockItemBlock.invoke(item);
+                if (block == null) return false;
+                for (Class<?> c = block.getClass(); c != null; c = c.getSuperclass()) {
+                    String name = c.getSimpleName().toLowerCase(java.util.Locale.ROOT);
+                    if (name.contains("crop") || name.contains("stem") ||
+                        name.contains("sweetberry") || name.contains("cavevines") ||
+                        name.contains("netherwart") || name.contains("cocoa") ||
+                        name.contains("kelp")) {
+                        return true;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+            return false;
         }
 
         /** 1 = a sword is held, 0 = anything else or an empty hand, -1 = cannot tell. */
