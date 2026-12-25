@@ -1,0 +1,19 @@
+[
+  {
+    "modid": "aeroclickerbridge",
+    "name": "AeroClicker Bridge",
+    "description": "Publishes read-only client state for the AeroClicker desktop app.",
+    "version": "1.0.0",
+    "mcversion": "1.8.9",
+    "authorList": ["AeroClicker"],
+    "credits": "",
+    "logoFile": "",
+    "screenshots": [],
+    "parent": "",
+    "useDependencyInformation": false,
+    "requiredMods": [],
+    "dependencies": [],
+    "dependants": [],
+    "url": ""
+  }
+]

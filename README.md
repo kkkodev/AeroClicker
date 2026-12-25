@@ -193,21 +193,26 @@ The on/off state is kept, so closing a menu resumes clicking on its own.
 
 ## Minecraft mod
 
-AeroClicker only sees keyboard and mouse events. The companion Fabric mod in `tools/mc-bridge`
-publishes what the game knows — the selected hotbar slot, open screens, the held item, the
-crosshair target or block, water/ground state, and hurt or hit events. The mod is read-only: it
-never sends input or talks to the server.
+AeroClicker only sees keyboard and mouse events. The companion mod publishes what the game
+knows — the selected hotbar slot, open screens, the held item, the crosshair target or block,
+water/ground state, and hurt or hit events. There are separate builds for modern Fabric and
+Forge 1.8.9; both write the same state file and enable the same features. The mod is read-only:
+it never sends input or talks to the server.
 
 Without it, the game-aware options stay inert; plain clicking still works.
 
 ### Installing the mod
 
-The prebuilt jar is `tools/mc-bridge/aeroclicker-bridge-1.0.0.jar`.
+Use the jar that matches your Minecraft instance:
 
-- Put it in the `mods` folder of the Minecraft instance you use.
-- It needs Fabric Loader and Java 21; Fabric API is not required.
-- It supports Minecraft 26.1.2, 26.2 and 26.3. Forge and NeoForge cannot load it.
-- Restart Minecraft after adding or updating it.
+- **Fabric (Minecraft 26.1.2, 26.2 and 26.3):** `tools/mc-bridge/aeroclicker-bridge-1.0.0.jar`.
+  It needs Fabric Loader and Java 21; Fabric API is not required. Source is in `tools/mc-bridge`.
+- **Forge 1.8.9:** `tools/mc-bridge-1.8.9/aeroclicker-bridge-1.8.9-1.0.0.jar`. It targets Forge
+  1.8.9 on Java 8 (built as Java 8 bytecode) and is client-side only. Source is in
+  `tools/mc-bridge-1.8.9`.
+
+Put the matching jar in the `mods` folder of the Minecraft instance you use and restart Minecraft
+after adding or updating it. Forge and Fabric cannot load each other's jar.
 
 When the link is live, Mod → Global shows `Bridge mod: live`. If the game stops updating the
 state, AeroClicker treats it as closed after a few seconds.
