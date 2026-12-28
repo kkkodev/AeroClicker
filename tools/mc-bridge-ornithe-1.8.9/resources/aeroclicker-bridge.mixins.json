@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "compatibilityLevel": "JAVA_8",
+  "package": "dev.aeroclicker.bridge.ornithe.mixin",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "AttackMixin"
+  ]
+}

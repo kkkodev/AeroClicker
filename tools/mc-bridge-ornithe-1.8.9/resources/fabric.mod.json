@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "aeroclicker-bridge",
+  "name": "AeroClicker Bridge",
+  "version": "1.0.0",
+  "description": "Read-only export of the selected hotbar slot, the open-screen flag, the held item, the crosshair target/block and hurt/hit events for the AeroClicker desktop app on Minecraft 1.8.9 / Ornithe. Sends nothing to the server.",
+  "authors": ["AeroClicker"],
+  "license": "GPL-3.0-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.aeroclicker.bridge.ornithe.StateExport"]
+  },
+  "mixins": [
+    "aeroclicker-bridge.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "1.8.9",
+    "java": ">=8"
+  }
+}

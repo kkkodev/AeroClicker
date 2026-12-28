@@ -195,9 +195,9 @@ The on/off state is kept, so closing a menu resumes clicking on its own.
 
 AeroClicker only sees keyboard and mouse events. The companion mod publishes what the game
 knows — the selected hotbar slot, open screens, the held item, the crosshair target or block,
-water/ground state, and hurt or hit events. There are separate builds for modern Fabric and
-Forge 1.8.9; both write the same state file and enable the same features. The mod is read-only:
-it never sends input or talks to the server.
+water/ground state, and hurt or hit events. There are separate builds for modern Fabric,
+Ornithe 1.8.9 and Forge 1.8.9; all write the same state file and enable the same features. The
+mod is read-only: it never sends input or talks to the server.
 
 Without it, the game-aware options stay inert; plain clicking still works.
 
@@ -210,9 +210,14 @@ Use the jar that matches your Minecraft instance:
 - **Forge 1.8.9:** `tools/mc-bridge-1.8.9/aeroclicker-bridge-1.8.9-1.0.0.jar`. It targets Forge
   1.8.9 on Java 8 (built as Java 8 bytecode) and is client-side only. Source is in
   `tools/mc-bridge-1.8.9`.
+- **Ornithe 1.8.9 (Fabric Loader):** `tools/mc-bridge-ornithe-1.8.9/aeroclicker-bridge-ornithe-1.8.9-1.0.0.jar`.
+  It targets the Ornithe 1.8.9 runtime on Fabric Loader 0.19+ and is client-side only (built as
+  Java 8 bytecode); Fabric API is not required. Source is in `tools/mc-bridge-ornithe-1.8.9`,
+  and `build.sh` rebuilds it against a local Ornithe instance's `client-intermediary.jar`.
 
 Put the matching jar in the `mods` folder of the Minecraft instance you use and restart Minecraft
-after adding or updating it. Forge and Fabric cannot load each other's jar.
+after adding or updating it. Forge and Fabric cannot load each other's jar; the two Fabric builds
+are for different Minecraft versions.
 
 When the link is live, Mod → Global shows `Bridge mod: live`. If the game stops updating the
 state, AeroClicker treats it as closed after a few seconds.
